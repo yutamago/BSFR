@@ -293,6 +293,7 @@ namespace BSFR
             t.Append("<mark=#000000d0><b>BSFR</b> foveated rendering    <size=70%>both thumbsticks: close</size>\n");
             t.Append(StateDescription).Append('\n');
             t.Append(GazeDescription).Append('\n');
+            t.Append("<size=70%>").Append(EyeGaze.Describe()).Append("</size>\n");
             GpuTimer? timer = RenderEvents.Timer;
             if (timer != null)
             {
