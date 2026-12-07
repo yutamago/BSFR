@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using BSFR.Native;
@@ -37,6 +38,7 @@ namespace BSFR
 
         private readonly StringBuilder _text = new(2048);
         private Row[] _rows = Array.Empty<Row>();
+        private readonly List<Vector2> _flat = new();
         private TextMeshPro? _label;
         private int _selected;
         private bool _bothClickedBefore;
@@ -199,6 +201,17 @@ namespace BSFR
             _label.rectTransform.sizeDelta = new Vector2(1.1f, 1.1f);
             _label.textWrappingMode = TextWrappingModes.NoWrap;
             _label.overflowMode = TextOverflowModes.Overflow;
+
+            // The game's font materials bend text for its curved menus; the plain TextMeshPro shader, which BSML uses
+            // too, keeps it flat.
+            Shader? flat = Resources.FindObjectsOfTypeAll<Shader>().FirstOrDefault(s => s.name == "TextMeshPro/Mobile/Distance Field");
+            if (flat != null && font.material != null)
+            {
+                _label.fontSharedMaterial = new Material(font.material) { name = "BSFR panel", shader = flat };
+            }
+
+            Material material = _label.fontSharedMaterial;
+            Log.Info($"Panel font: {font.name}, shader {(material != null && material.shader != null ? material.shader.name : "none")}");
             return true;
         }
 
@@ -299,6 +312,36 @@ namespace BSFR
             Log.AppendTo(t);
             t.Append("</mark>");
             _label!.SetText(t);
+            Flatten(_label);
+        }
+
+        // In case the game's curved font shader is used after all: it reads the bend radius from the mesh's uv3 channel,
+        // which the game's curved text fills and plain TextMeshPro doesn't. A radius of 0 keeps it flat.
+        private void Flatten(TextMeshPro label)
+        {
+            label.ForceMeshUpdate();
+            TMP_MeshInfo[] meshes = label.textInfo.meshInfo;
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                Mesh? mesh = i == 0 ? label.mesh : meshes[i].mesh;
+                if (mesh == null)
+                {
+                    continue;
+                }
+
+                int count = mesh.vertexCount;
+                while (_flat.Count < count)
+                {
+                    _flat.Add(Vector2.zero);
+                }
+
+                if (_flat.Count > count)
+                {
+                    _flat.RemoveRange(count, _flat.Count - count);
+                }
+
+                mesh.SetUVs(2, _flat);
+            }
         }
 
         private static bool Pressed(InputDevice device, InputFeatureUsage<bool> usage) => device.TryGetFeatureValue(usage, out bool value) && value;
