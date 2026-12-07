@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "BSFR",
+  "name": "Foveated Rendering",
+  "author": "yutamago",
+  "version": "0.1.0",
+  "description": "Eye-tracked foveated rendering for PC VR: shades less of the image away from where you look, on any Direct3D 11 GPU.",
+  "gameVersion": "1.44.1",
+  "dependsOn": {
+    "BSIPA": "^4.3.7",
+    "OpenXRFeatureManager": "^1.0.1"
+  },
+  "links": {
+    "project-source": "https://github.com/yutamago/BSFR"
+  }
+}

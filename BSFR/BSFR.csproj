@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="BSFR.csproj.user" Condition="Exists('BSFR.csproj.user')" />
+
+  <!--
+    Build once per supported game version, pointing BeatSaberDir at a copy of that version:
+      dotnet build -c Release -p:BeatSaberVersion=1.44.1 -p:BeatSaberDir=<1.44.1 folder>
+      dotnet build -c Release -p:BeatSaberVersion=1.46.0 -p:BeatSaberDir=<1.46.0 folder>
+    1.45.1 and later render with URP, earlier versions with Unity's built-in pipeline. If OpenXR Feature Manager isn't
+    installed in that folder, add -p:OpenXRFeatureManagerPath=<path to OpenXRFeatureManager.dll>.
+  -->
+  <PropertyGroup>
+    <BeatSaberVersion Condition="'$(BeatSaberVersion)' == ''">1.44.1</BeatSaberVersion>
+    <GameVersion>$(BeatSaberVersion)</GameVersion>
+    <BSMTProjectType>BSIPA</BSMTProjectType>
+    <!-- BSMT copies every build into BeatSaberDir unless told not to; -p:DisableCopyToGame=false to have it. -->
+    <DisableCopyToGame Condition="'$(DisableCopyToGame)' == ''">true</DisableCopyToGame>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableFrameworkPathOverride>true</EnableFrameworkPathOverride>
+    <FrameworkPathOverride>$(BeatSaberDir)/Beat Saber_Data/Managed</FrameworkPathOverride>
+    <OutputPath>bin/$(Configuration)/$(BeatSaberVersion)/</OutputPath>
+    <IntermediateOutputPath>obj/$(Configuration)/$(BeatSaberVersion)/</IntermediateOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OpenXRFeatureManagerPath Condition="'$(OpenXRFeatureManagerPath)' == ''">$(BeatSaberDir)/Plugins/OpenXRFeatureManager.dll</OpenXRFeatureManagerPath>
+    <UseUrp>$([MSBuild]::VersionGreaterThanOrEquals('$(BeatSaberVersion)', '1.45.1'))</UseUrp>
+    <DefineConstants Condition="'$(UseUrp)' == 'true'">$(DefineConstants);URP</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BeatSaberModdingTools.Tasks" Version="2.0.0-beta7">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="IPA.Loader" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/IPA.Loader.dll" Private="false" />
+    <Reference Include="netstandard" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/netstandard.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.XRModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.XRModule.dll" Private="false" />
+    <Reference Include="UnityEngine.VRModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.VRModule.dll" Private="false" />
+    <Reference Include="Unity.InputSystem" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.InputSystem.dll" Private="false" />
+    <Reference Include="Unity.XR.OpenXR" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.XR.OpenXR.dll" Private="false" />
+    <Reference Include="OpenXRFeatureManager" HintPath="$(OpenXRFeatureManagerPath)" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UseUrp)' == 'true'">
+    <Reference Include="Unity.RenderPipelines.Core.Runtime" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="Unity.RenderPipelines.Universal.Runtime" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Embeds manifest.json with this build's game version. -->
+  <Target Name="EmbedVersionedManifest" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <VersionedManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json').Replace('"gameVersion": "1.44.1"', '"gameVersion": "$(BeatSaberVersion)"'))</VersionedManifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)manifest.json" Lines="$(VersionedManifest)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)manifest.json" LogicalName="BSFR.manifest.json" />
+    </ItemGroup>
+  </Target>
+
+</Project>
