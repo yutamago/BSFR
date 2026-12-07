@@ -128,9 +128,14 @@ float4 ScenePS(Vertex v) : SV_Target
 
             // Every mode renders the same scene; "masked" skips blocks and fills them, "show skipped" paints them magenta.
             var results = new Dictionary<string, (double scene, double mask, double fill, ulong ps, uint[][] image)>();
-            foreach (string mode in new[] { "reference", "masked", "show skipped" })
+            foreach (string mode in new[] { "reference", "masked", "show skipped", "regions", "kept rectangle" })
             {
-                frame.showSkipped = mode == "show skipped";
+                frame.overlay = mode == "show skipped" || mode == "kept rectangle" ? DensityMask.Overlay.Skipped : mode == "regions" ? DensityMask.Overlay.Regions : DensityMask.Overlay.Off;
+                frame.keep = mode == "kept rectangle";
+                frame.leftKeepMinX = frame.rightKeepMinX = 0.5f;
+                frame.leftKeepMaxX = frame.rightKeepMaxX = 0.9f;
+                frame.leftKeepMinY = frame.rightKeepMinY = -0.4f;
+                frame.leftKeepMaxY = frame.rightKeepMaxY = 0.2f;
                 mask.SetFrame(frame);
                 var times = new List<(double scene, double mask, double fill, ulong ps)>();
                 for (int f = 0; f < Frames + 5; f++)
@@ -200,6 +205,7 @@ float4 ScenePS(Vertex v) : SV_Target
 
             Console.WriteLine($"Of the fill: {(_msaa > 1 ? "resolve" : "copy")} {Median(copies):F3} ms, so the fill draw itself is {masked.fill - Median(copies):F3} ms");
             failures += CompareImages(reference.image, masked.image, results["show skipped"].image, frame);
+            failures += CheckKept(results["kept rectangle"].image, frame);
             failures += CheckStateRestored(device, context, mask, rtv, dsv);
             mask.Dispose();
             return failures;
@@ -268,6 +274,31 @@ float4 ScenePS(Vertex v) : SV_Target
             }
 
             return failures;
+        }
+
+        // No pixel inside the kept rectangle may be skipped; outside it, the pattern is unchanged.
+        private static int CheckKept(uint[][] image, DensityMask.Frame frame)
+        {
+            int inside = 0, skippedInside = 0, skippedOutside = 0;
+            for (int eye = 0; eye < 2; eye++)
+            {
+                for (int y = 0; y < _size; y++)
+                {
+                    for (int x = 0; x < _size; x++)
+                    {
+                        float nx = (x + 0.5f) * 2 / _size - 1, ny = 1 - (y + 0.5f) * 2 / _size;
+                        bool kept = nx >= frame.leftKeepMinX && nx < frame.leftKeepMaxX && ny >= frame.leftKeepMinY && ny < frame.leftKeepMaxY;
+                        bool skipped = (image[eye][y * _size + x] & 0xffffff) == 0xff00ff;
+                        inside += kept ? 1 : 0;
+                        skippedInside += kept && skipped ? 1 : 0;
+                        skippedOutside += !kept && skipped ? 1 : 0;
+                    }
+                }
+            }
+
+            bool ok = skippedInside == 0 && inside > 0 && skippedOutside > 0;
+            Console.WriteLine(ok ? $"Kept rectangle: ok ({inside} pixels never skipped)" : $"Kept rectangle: FAIL, {skippedInside} of {inside} pixels skipped inside it");
+            return ok ? 0 : 1;
         }
 
         private static double ChannelError(uint a, uint b)

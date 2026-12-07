@@ -30,12 +30,32 @@ Requirements:
 
 ## Installing
 
-Copy `BSFR.dll` into the game's `Plugins` folder, next to OpenXR Feature Manager. The log (`Logs/_latest.log`) shows
-`[BSFR] Ready` at startup, then `Following the gaze` or `No gaze data: centered` when a song starts.
+Copy `BSFR.dll` into the game's `Plugins` folder, next to OpenXR Feature Manager.
+
+## In the headset
+
+**Click both thumbsticks** to open or close BSFR's panel. It opens in front of you and stays there, and it's never
+foveated itself, so it stays readable wherever you look. It shows:
+
+- whether it's foveating, and if not, why (not in a song, no 2-layer eye texture, an error)
+- where the gaze is and where it comes from
+- GPU time of the headset camera's frame and of BSFR's passes, measured on the GPU; with the camera timed while
+  foveation is off too, **A** switches foveation off and back on to compare
+- every setting: **right thumbstick** up and down to pick one, left and right to change it
+- BSFR's last log messages
+
+Two settings are only for checking BSFR, and aren't saved:
+
+- **Gaze**: `eye tracking`, or an override: `right controller` (point the controller to move the foveated area),
+  `sweep` (it circles on its own) or `center`. With an override, you can look at the periphery and see it.
+- **Overlay**: `regions` tints each region over the image (yellow: every other block skipped, red: three in four),
+  draws their edges and the gaze point; `skipped pixels` paints skipped pixels magenta instead of filling them.
+
+If the foveated area moves down when the gaze goes up, change **Orientation**.
 
 ## Settings
 
-`UserData/BSFR.json`, created on the first start. Changes apply while the game runs.
+In the panel, or in `UserData/BSFR.json`, created on the first start. Changes apply while the game runs.
 
 | Setting | Default | |
 |---|---|---|
@@ -45,8 +65,7 @@ Copy `BSFR.dll` into the game's `Plugins` folder, next to OpenXR Feature Manager
 | `FixedInnerRadiusDegrees`, `FixedOuterRadiusDegrees` | 30, 45 | The same, without gaze data |
 | `SkipMoreOutside` | true | |
 | `InMenus` | false | Also foveate menus, which are mostly text |
-| `ShowSkipped` | false | Paint skipped pixels magenta instead of filling them, to see the pattern |
-| `Orientation` | `Auto` | If the clear area moves down when you look up, set `Flipped` or `NotFlipped` |
+| `Orientation` | `Auto` | If the foveated area moves down when the gaze goes up, set `Flipped` or `NotFlipped` |
 
 ## How it works
 

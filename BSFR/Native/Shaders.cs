@@ -10,6 +10,7 @@ cbuffer Foveation : register(b0)
     float4 inverseRadii;  // xy: 1 / inner ellipse radii, zw: 1 / outer ellipse radii, in pixels
     float4 settings;      // x: depth written into skipped pixels, y: 1 to keep one block in four outside the outer ellipse, z: 1 to show skipped pixels in magenta
     float4 safe;          // squared ellipse distances beyond which pixels 3 px away are in the same region: x: outside the inner, y: inside the outer, z: outside the outer
+    float4 keep[2];       // per eye, a rectangle that's always drawn (left, top, right, bottom, in pixels): BSFR's panel
 };
 
 Texture2DArray<float4> source : register(t0);
@@ -31,14 +32,21 @@ float2 EllipseDistances(int2 pixel, uint eye)
     return float2(dot(inner, inner), dot(outer, outer));
 }
 
-uint RegionAt(float2 distances)
+bool InKeep(int2 pixel, uint eye)
 {
-    return distances.x < 1 ? 0 : settings.y != 0 && distances.y >= 1 ? 2 : 1;
+    float2 p = float2(pixel) + 0.5;
+    float4 r = keep[eye];
+    return p.x >= r.x && p.y >= r.y && p.x < r.z && p.y < r.w;
+}
+
+uint RegionAt(int2 pixel, uint eye, float2 distances)
+{
+    return distances.x < 1 || InKeep(pixel, eye) ? 0 : settings.y != 0 && distances.y >= 1 ? 2 : 1;
 }
 
 uint Region(int2 pixel, uint eye)
 {
-    return RegionAt(EllipseDistances(pixel, eye));
+    return RegionAt(pixel, eye, EllipseDistances(pixel, eye));
 }
 
 bool IsSkippedIn(uint region, uint2 block)
@@ -92,7 +100,7 @@ float4 FillPS(Vertex v) : SV_Target
 {
     int2 pixel = int2(v.position.xy);
     float2 distances = EllipseDistances(pixel, v.eye);
-    uint region = RegionAt(distances);
+    uint region = RegionAt(pixel, v.eye, distances);
     int2 block = pixel >> 1;
     if (!IsSkippedIn(region, uint2(block)))
     {
@@ -138,6 +146,49 @@ float4 FillPS(Vertex v) : SV_Target
     }
 
     return weight > 0 ? sum / weight : float4(0, 0, 0, 1);
+}
+
+// Shows the regions over the image: a tint for each, their edges, and the gaze point.
+float4 OverlayPS(Vertex v) : SV_Target
+{
+    int2 pixel = int2(v.position.xy);
+    if (InKeep(pixel, v.eye))
+    {
+        discard;
+    }
+
+    float gaze = length(float2(pixel) + 0.5 - centers[v.eye].xy);
+    if (gaze < 6)
+    {
+        return float4(1, 1, 1, 0.9);
+    }
+
+    if (gaze < 9)
+    {
+        return float4(0, 0, 0, 0.9);
+    }
+
+    // Distance to each edge, roughly in pixels.
+    float2 distances = EllipseDistances(pixel, v.eye);
+    float innerEdge = abs(sqrt(distances.x) - 1) / max(inverseRadii.x, inverseRadii.y);
+    float outerEdge = abs(sqrt(distances.y) - 1) / max(inverseRadii.z, inverseRadii.w);
+    if (innerEdge < 2)
+    {
+        return float4(0.2, 1, 0.3, 0.9);
+    }
+
+    if (settings.y != 0 && outerEdge < 2)
+    {
+        return float4(1, 0.3, 0.2, 0.9);
+    }
+
+    uint region = RegionAt(pixel, v.eye, distances);
+    if (region == 0)
+    {
+        discard;
+    }
+
+    return region == 1 ? float4(1, 0.85, 0.1, 0.18) : float4(1, 0.2, 0.1, 0.3);
 }
 ";
     }

@@ -11,6 +11,8 @@ namespace BSFR
     {
         private readonly CommandBuffer _mask = new() { name = "BSFR mask" };
         private readonly CommandBuffer _fill = new() { name = "BSFR fill" };
+        private readonly CommandBuffer _frameStart = new() { name = "BSFR frame start" };
+        private readonly CommandBuffer _frameEnd = new() { name = "BSFR frame end" };
         private Camera? _camera;
 
         internal BuiltInHook()
@@ -20,6 +22,10 @@ namespace BSFR
             IntPtr flipped = orientation == VerticalOrientation.NotFlipped ? IntPtr.Zero : (IntPtr)1;
             _mask.IssuePluginEventAndData(RenderEvents.Function, RenderEvents.Mask, flipped);
             _fill.IssuePluginEventAndData(RenderEvents.Function, RenderEvents.Fill, flipped);
+            _frameStart.IssuePluginEventAndData(RenderEvents.Function, RenderEvents.FrameStart, IntPtr.Zero);
+            _frameEnd.IssuePluginEventAndData(RenderEvents.Function, RenderEvents.FrameEnd, IntPtr.Zero);
+            Camera.onPreRender += OnPreRender;
+            Camera.onPostRender += OnPostRender;
         }
 
         public void Attach(Camera camera)
@@ -37,9 +43,30 @@ namespace BSFR
 
         public void Dispose()
         {
+            Camera.onPreRender -= OnPreRender;
+            Camera.onPostRender -= OnPostRender;
             Detach();
             _mask.Release();
             _fill.Release();
+            _frameStart.Release();
+            _frameEnd.Release();
+        }
+
+        // The camera's whole frame, for its GPU time.
+        private void OnPreRender(Camera camera)
+        {
+            if (camera == _camera)
+            {
+                Graphics.ExecuteCommandBuffer(_frameStart);
+            }
+        }
+
+        private void OnPostRender(Camera camera)
+        {
+            if (camera == _camera)
+            {
+                Graphics.ExecuteCommandBuffer(_frameEnd);
+            }
         }
 
         private void Detach()

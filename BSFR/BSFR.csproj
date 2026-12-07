@@ -46,6 +46,10 @@
     <Reference Include="UnityEngine.VRModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.VRModule.dll" Private="false" />
     <Reference Include="Unity.InputSystem" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.InputSystem.dll" Private="false" />
     <Reference Include="Unity.XR.OpenXR" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.XR.OpenXR.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberDir)/Beat Saber_Data/Managed/UnityEngine.UI.dll" Private="false" />
     <Reference Include="OpenXRFeatureManager" HintPath="$(OpenXRFeatureManagerPath)" Private="false" />
   </ItemGroup>
 

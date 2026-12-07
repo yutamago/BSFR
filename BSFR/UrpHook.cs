@@ -13,6 +13,8 @@ namespace BSFR
     {
         private readonly EventPass _mask = new(RenderPassEvent.BeforeRenderingOpaques, RenderEvents.Mask, "BSFR mask");
         private readonly EventPass _fill = new(RenderPassEvent.AfterRenderingTransparents, RenderEvents.Fill, "BSFR fill");
+        private readonly EventPass _frameStart = new(RenderPassEvent.BeforeRendering, RenderEvents.FrameStart, "BSFR frame start");
+        private readonly EventPass _frameEnd = new(RenderPassEvent.AfterRendering, RenderEvents.FrameEnd, "BSFR frame end");
         private Camera? _camera;
 
         internal UrpHook()
@@ -35,9 +37,15 @@ namespace BSFR
                 return;
             }
 
+            // The timing passes run even while foveation is off, to compare the camera's GPU time.
             ScriptableRenderer renderer = camera.GetUniversalAdditionalCameraData().scriptableRenderer;
-            renderer.EnqueuePass(_mask);
-            renderer.EnqueuePass(_fill);
+            renderer.EnqueuePass(_frameStart);
+            renderer.EnqueuePass(_frameEnd);
+            if (RenderEvents.Active)
+            {
+                renderer.EnqueuePass(_mask);
+                renderer.EnqueuePass(_fill);
+            }
         }
 
         private sealed class EventPass : ScriptableRenderPass

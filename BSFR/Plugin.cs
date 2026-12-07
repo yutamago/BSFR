@@ -31,6 +31,7 @@ namespace BSFR
             EyeGaze.Register();
             _host = new GameObject("BSFR");
             Object.DontDestroyOnLoad(_host);
+            _host.AddComponent<DebugPanel>();
             _host.AddComponent<Foveation>();
         }
 

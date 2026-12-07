@@ -45,9 +45,6 @@ namespace BSFR
         // Menus are mostly text, so by default only songs are foveated.
         public virtual bool InMenus { get; set; } = false;
 
-        // Paints skipped pixels magenta instead of filling them, to see the pattern.
-        public virtual bool ShowSkipped { get; set; } = false;
-
         [UseConverter(typeof(EnumConverter<VerticalOrientation>))]
         public virtual VerticalOrientation Orientation { get; set; } = VerticalOrientation.Auto;
     }

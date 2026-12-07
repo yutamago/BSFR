@@ -12,20 +12,51 @@ namespace BSFR.Native
         private IntPtr _vertexShader;
         private IntPtr _maskShader;
         private IntPtr _fillShader;
+        private IntPtr _overlayShader;
         private IntPtr _constants;
         private IntPtr _maskDepth;
         private IntPtr _noDepth;
         private IntPtr _skippedDepth;
         private IntPtr _noColor;
         private IntPtr _allColor;
+        private IntPtr _alphaBlend;
         private IntPtr _rasterizer;
         private IntPtr _copy;
         private IntPtr _copyView;
         private D3D11.Texture2DDesc _copyDesc;
         private Frame _frame;
+        private Status _status;
         private bool _masked;
 
-        // Gaze points and ellipse radii in normalized device coordinates (-1 to 1, y up), per eye.
+        internal enum Overlay
+        {
+            Off,
+
+            // Tints each region, draws their edges and the gaze point, over the filled image.
+            Regions,
+
+            // Paints skipped pixels magenta instead of filling them.
+            Skipped,
+        }
+
+        internal enum Problem
+        {
+            None,
+            NoColorTarget,
+            NotTwoLayers,
+            NoDepthTarget,
+        }
+
+        // What the last Mask found bound, for showing in the game.
+        internal struct Status
+        {
+            public uint width;
+            public uint height;
+            public uint samples;
+            public Problem problem;
+        }
+
+        // Gaze points, ellipse radii and the rectangle to keep, in normalized device coordinates (-1 to 1, y up), per eye.
         internal struct Frame
         {
             public float leftX;
@@ -37,8 +68,28 @@ namespace BSFR.Native
             public float outerRadiusX;
             public float outerRadiusY;
             public bool quarterOutside;
-            public bool showSkipped;
+            public Overlay overlay;
             public bool reversedZ;
+            public bool keep;
+            public float leftKeepMinX;
+            public float leftKeepMinY;
+            public float leftKeepMaxX;
+            public float leftKeepMaxY;
+            public float rightKeepMinX;
+            public float rightKeepMinY;
+            public float rightKeepMaxX;
+            public float rightKeepMaxY;
+        }
+
+        internal Status LastStatus
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _status;
+                }
+            }
         }
 
         internal DensityMask(IntPtr device)
@@ -49,6 +100,7 @@ namespace BSFR.Native
             _vertexShader = D3D11.CreateVertexShader(device, ShaderCompiler.Compile(Shaders.Source, "FullscreenVS", "vs_5_0"));
             _maskShader = D3D11.CreatePixelShader(device, ShaderCompiler.Compile(Shaders.Source, "MaskPS", "ps_5_0"));
             _fillShader = D3D11.CreatePixelShader(device, ShaderCompiler.Compile(Shaders.Source, "FillPS", "ps_5_0"));
+            _overlayShader = D3D11.CreatePixelShader(device, ShaderCompiler.Compile(Shaders.Source, "OverlayPS", "ps_5_0"));
             _constants = D3D11.CreateBuffer(device, new D3D11.BufferDesc { byteWidth = (uint)sizeof(Constants), usage = D3D11.UsageDynamic, bindFlags = D3D11.BindConstantBuffer, cpuAccessFlags = D3D11.CpuAccessWrite });
 
             const int always = 8, keep = 1, depthWriteAll = 1;
@@ -63,6 +115,9 @@ namespace BSFR.Native
             _noColor = D3D11.CreateBlendState(device, new D3D11.BlendDesc { renderTarget0 = noBlend });
             noBlend.renderTargetWriteMask = 0xf;
             _allColor = D3D11.CreateBlendState(device, new D3D11.BlendDesc { renderTarget0 = noBlend });
+            const int srcAlpha = 5, inverseSrcAlpha = 6;
+            var alpha = new D3D11.RenderTargetBlendDesc { blendEnable = 1, srcBlend = srcAlpha, destBlend = inverseSrcAlpha, blendOp = blendAdd, srcBlendAlpha = blendZero, destBlendAlpha = blendOne, blendOpAlpha = blendAdd, renderTargetWriteMask = 0xf };
+            _alphaBlend = D3D11.CreateBlendState(device, new D3D11.BlendDesc { renderTarget0 = alpha });
 
             const int fillSolid = 3, cullNone = 1;
             _rasterizer = D3D11.CreateRasterizerState(device, new D3D11.RasterizerDesc { fillMode = fillSolid, cullMode = cullNone, depthClipEnable = 1 });
@@ -86,7 +141,19 @@ namespace BSFR.Native
             state.Save(context);
             try
             {
-                if (!GetEyeTargets(state, out D3D11.RenderTargetViewDesc _, out D3D11.Texture2DDesc desc, out IntPtr _) || state.DepthStencilView == IntPtr.Zero)
+                Problem problem = GetEyeTargets(state, out D3D11.RenderTargetViewDesc _, out D3D11.Texture2DDesc desc, out IntPtr color);
+                Com.Release(ref color);
+                if (problem == Problem.None && state.DepthStencilView == IntPtr.Zero)
+                {
+                    problem = Problem.NoDepthTarget;
+                }
+
+                lock (_lock)
+                {
+                    _status = new Status { width = desc.width, height = desc.height, samples = desc.sampleCount, problem = problem };
+                }
+
+                if (problem != Problem.None)
                 {
                     return false;
                 }
@@ -114,8 +181,9 @@ namespace BSFR.Native
             state.Save(context);
             try
             {
-                if (!GetEyeTargets(state, out D3D11.RenderTargetViewDesc rtv, out D3D11.Texture2DDesc desc, out IntPtr color))
+                if (GetEyeTargets(state, out D3D11.RenderTargetViewDesc rtv, out D3D11.Texture2DDesc desc, out IntPtr color) != Problem.None)
                 {
+                    Com.Release(ref color);
                     return false;
                 }
 
@@ -129,7 +197,12 @@ namespace BSFR.Native
                 }
 
                 // Skipped pixels hold the mask's depth, which nothing else in front of the camera can have.
-                Draw(context, desc, flipped, _fillShader, state.DepthStencilView != IntPtr.Zero ? _skippedDepth : _noDepth, _allColor, _copyView);
+                Frame frame = Draw(context, desc, flipped, _fillShader, state.DepthStencilView != IntPtr.Zero ? _skippedDepth : _noDepth, _allColor, _copyView);
+                if (frame.overlay == Overlay.Regions)
+                {
+                    Draw(context, desc, flipped, _overlayShader, _noDepth, _alphaBlend, IntPtr.Zero);
+                }
+
                 return true;
             }
             finally
@@ -145,17 +218,20 @@ namespace BSFR.Native
             Com.Release(ref _vertexShader);
             Com.Release(ref _maskShader);
             Com.Release(ref _fillShader);
+            Com.Release(ref _overlayShader);
             Com.Release(ref _constants);
             Com.Release(ref _maskDepth);
             Com.Release(ref _noDepth);
             Com.Release(ref _skippedDepth);
             Com.Release(ref _noColor);
             Com.Release(ref _allColor);
+            Com.Release(ref _alphaBlend);
             Com.Release(ref _rasterizer);
             Com.Release(ref _device);
         }
 
-        private static bool GetEyeTargets(in StateBlock state, out D3D11.RenderTargetViewDesc rtv, out D3D11.Texture2DDesc desc, out IntPtr color)
+        // The color target, with a reference held, and its description.
+        private static Problem GetEyeTargets(in StateBlock state, out D3D11.RenderTargetViewDesc rtv, out D3D11.Texture2DDesc desc, out IntPtr color)
         {
             rtv = default;
             desc = default;
@@ -163,18 +239,14 @@ namespace BSFR.Native
             IntPtr view = state.RenderTarget(0);
             if (view == IntPtr.Zero)
             {
-                return false;
+                return Problem.NoColorTarget;
             }
 
             rtv = D3D11.GetDesc(view);
-            if ((rtv.viewDimension != D3D11.RtvDimensionTexture2DArray && rtv.viewDimension != D3D11.RtvDimensionTexture2DMSArray) || rtv.FirstArraySlice != 0 || rtv.ArraySize != 2)
-            {
-                return false;
-            }
-
             color = D3D11.GetResource(view);
             desc = D3D11.GetTextureDesc(color);
-            return true;
+            bool array = rtv.viewDimension == D3D11.RtvDimensionTexture2DArray || rtv.viewDimension == D3D11.RtvDimensionTexture2DMSArray;
+            return array && rtv.FirstArraySlice == 0 && rtv.ArraySize == 2 ? Problem.None : Problem.NotTwoLayers;
         }
 
         // Copies the color target into a single-sampled texture the fill shader can read: resolved if multisampled.
@@ -220,7 +292,7 @@ namespace BSFR.Native
             }
         }
 
-        private void Draw(IntPtr context, in D3D11.Texture2DDesc desc, bool flipped, IntPtr pixelShader, IntPtr depthState, IntPtr blendState, IntPtr source)
+        private Frame Draw(IntPtr context, in D3D11.Texture2DDesc desc, bool flipped, IntPtr pixelShader, IntPtr depthState, IntPtr blendState, IntPtr source)
         {
             Frame frame;
             lock (_lock)
@@ -242,8 +314,14 @@ namespace BSFR.Native
                 inverseOuterY = 1 / Math.Max(frame.outerRadiusY * halfHeight, 1),
                 maskDepth = frame.reversedZ ? 1 : 0,
                 quarterOutside = frame.quarterOutside ? 1 : 0,
-                showSkipped = frame.showSkipped ? 1 : 0,
+                showSkipped = frame.overlay == Overlay.Skipped ? 1 : 0,
             };
+
+            if (frame.keep)
+            {
+                ToPixels(frame.leftKeepMinX, frame.leftKeepMinY, frame.leftKeepMaxX, frame.leftKeepMaxY, halfWidth, halfHeight, flipped, out constants.leftKeep);
+                ToPixels(frame.rightKeepMinX, frame.rightKeepMinY, frame.rightKeepMaxX, frame.rightKeepMaxY, halfWidth, halfHeight, flipped, out constants.rightKeep);
+            }
 
             // Moving 3 pixels changes the ellipse distance by at most 3 / (smallest radius).
             const float reach = 3;
@@ -269,6 +347,16 @@ namespace BSFR.Native
             D3D11.SetBlendState(context, blendState);
             D3D11.SetDepthStencilState(context, depthState);
             D3D11.DrawInstanced(context, 3, 2);
+            return frame;
+        }
+
+        // A rectangle in normalized device coordinates to left, top, right and bottom pixels.
+        private static void ToPixels(float minX, float minY, float maxX, float maxY, float halfWidth, float halfHeight, bool flipped, out Rect rect)
+        {
+            rect.left = (minX + 1) * halfWidth;
+            rect.right = (maxX + 1) * halfWidth;
+            rect.top = (flipped ? 1 + minY : 1 - maxY) * halfHeight;
+            rect.bottom = (flipped ? 1 + maxY : 1 - minY) * halfHeight;
         }
 
         private static float Square(float value) => value * value;
@@ -304,6 +392,16 @@ namespace BSFR.Native
             public float safeInsideOuter;
             public float safeOutsideOuter;
             public float pad5;
+            public Rect leftKeep;
+            public Rect rightKeep;
+        }
+
+        private struct Rect
+        {
+            public float left;
+            public float top;
+            public float right;
+            public float bottom;
         }
 #pragma warning restore CS0649
     }
